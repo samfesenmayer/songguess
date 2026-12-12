@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Songguess – Rate Songs aus deiner Playlist</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#10161d;--panel:#1a232d;--line:#2b3846;--text:#eef2f6;--dim:#8a9aab;--amber:#ffb703;--ok:#3ddc84;--bad:#ff5d5d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "Bricolage Grotesque",system-ui,sans-serif;min-height:100vh;display:flex;justify-content:center;padding:24px 16px}
+main{width:100%;max-width:520px}
+h1{font-size:2rem;font-weight:800;margin:0 0 4px;letter-spacing:-.02em}
+p.sub{color:var(--dim);margin:0 0 24px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}
+label{display:block;font-size:.85rem;color:var(--dim);margin-bottom:4px}
+input[type=text]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);padding:12px;border-radius:10px;font:inherit}
+input:focus,button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 18px;cursor:pointer;background:var(--amber);color:#1a1200}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:not-allowed}
+.row{display:flex;gap:8px;margin-top:12px}.row>*{flex:1}
+.hidden{display:none!important}
+small{color:var(--dim)}
+code{background:var(--bg);padding:2px 6px;border-radius:6px;font-size:.85em}
+.steps{display:flex;gap:6px;margin-bottom:12px}
+.step{flex:1;height:44px;border-radius:8px;background:var(--bg);border:1px solid var(--line);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:.8rem;color:var(--dim)}
+.step.cur{border-color:var(--amber);color:var(--text)}
+.step.skip{background:#2a3440}
+.step.bad{background:rgba(255,93,93,.25);border-color:var(--bad);color:var(--text)}
+.step.good{background:rgba(61,220,132,.25);border-color:var(--ok);color:var(--text)}
+.step i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,183,3,.35)}
+.step span{position:relative}
+.player{display:flex;gap:8px;align-items:center}
+.player button.play{width:64px;height:64px;border-radius:50%;font-size:1.4rem;padding:0;flex:none}
+.player .info{flex:1}
+.list{position:relative}
+.sugg{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;max-height:220px;overflow:auto;z-index:5}
+.sugg div{padding:10px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
+.sugg div:last-child{border:0}.sugg div:hover,.sugg div.on{background:var(--bg)}
+.sugg b{font-weight:600}.sugg small{display:block}
+.guesses{margin:12px 0 0;padding:0;list-style:none}
+.guesses li{padding:6px 10px;border-radius:8px;margin-bottom:4px;background:var(--bg);font-size:.9rem}
+.guesses li.bad{color:var(--bad)}.guesses li.skip{color:var(--dim)}
+.result{display:flex;gap:14px;align-items:center}
+.result img{width:84px;height:84px;border-radius:10px;object-fit:cover;background:var(--bg)}
+.result h2{margin:0;font-size:1.2rem}
+.win{color:var(--ok)}.lose{color:var(--bad)}
+.err{color:var(--bad);margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Songguess</h1>
+  <p class="sub">Errate Songs aus deiner eigenen Spotify-Playlist.</p>
+
+  <!-- Setup -->
+  <section id="setup" class="panel">
+    <label for="cid">Spotify Client ID</label>
+    <input type="text" id="cid" placeholder="z. B. 3f9a…" autocomplete="off">
+    <small>Redirect-URI in deiner Spotify-App: <code id="ruri"></code></small>
+    <div class="row"><button id="login">Mit Spotify verbinden</button></div>
+    <div id="setupErr" class="err"></div>
+  </section>
+
+  <!-- Playlist -->
+  <section id="plsec" class="panel hidden">
+    <label for="pl">Playlist-Link oder ID</label>
+    <input type="text" id="pl" placeholder="https://open.spotify.com/playlist/…">
+    <div class="row"><button id="load">Playlist laden</button><button id="logout" class="ghost">Abmelden</button></div>
+    <div id="plErr" class="err"></div>
+  </section>
+
+  <!-- Game -->
+  <section id="game" class="hidden">
+    <div class="panel">
+      <div class="steps" id="steps"></div>
+      <div class="player">
+        <button class="play" id="play" aria-label="Abspielen">▶</button>
+        <div class="info">
+          <div id="status">Bereit</div>
+          <small id="score"></small>
+        </div>
+      </div>
+      <div class="row">
+        <button class="ghost" id="skip">Überspringen</button>
+      </div>
+    </div>
+    <div class="panel" id="guessPanel">
+      <div class="list">
+        <label for="guess">Welcher Song ist das?</label>
+        <input type="text" id="guess" placeholder="Titel oder Künstler tippen…" autocomplete="off">
+        <div class="sugg hidden" id="sugg"></div>
+      </div>
+      <div class="row"><button id="submit" disabled>Raten</button></div>
+      <ul class="guesses" id="guesses"></ul>
+    </div>
+    <div class="panel hidden" id="resultPanel">
+      <div class="result">
+        <img id="cover" alt="">
+        <div><h2 id="rTitle"></h2><div id="rArtist"></div><div id="rMsg"></div></div>
+      </div>
+      <div class="row"><button id="next">Nächster Song</button></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ====== Einstellungen ======
+const STEPS = [1, 3, 5, 8, 12];           // Sekunden pro Versuch (5 Versuche)
+const SCOPES = "user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative";
+
+// ====== Helfer ======
+const $ = id => document.getElementById(id);
+const REDIRECT = location.origin + location.pathname;
+$("ruri").textContent = REDIRECT;
+$("cid").value = localStorage.getItem("sg_cid") || "";
+const store = {
+  get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+  del: k => localStorage.removeItem(k)
+};
+const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const rand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+
+// ====== Auth (PKCE) ======
+async function login() {
+  const cid = $("cid").value.trim();
+  if (!cid) { $("setupErr").textContent = "Bitte Client ID eingeben."; return; }
+  if (!crypto.subtle) { $("setupErr").textContent = "Bitte über http://127.0.0.1:PORT öffnen, nicht über file://."; return; }
+  localStorage.setItem("sg_cid", cid);
+  const verifier = rand(64);
+  localStorage.setItem("sg_verifier", verifier);
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  const p = new URLSearchParams({ client_id: cid, response_type: "code", redirect_uri: REDIRECT, scope: SCOPES, code_challenge_method: "S256", code_challenge: challenge });
+  location.href = "https://accounts.spotify.com/authorize?" + p;
+}
+async function tokenRequest(params) {
+  const r = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: localStorage.getItem("sg_cid"), ...params })
+  });
+  if (!r.ok) throw new Error("Anmeldung fehlgeschlagen");
+  const d = await r.json();
+  const old = store.get("sg_tok") || {};
+  store.set("sg_tok", { access: d.access_token, refresh: d.refresh_token || old.refresh, exp: Date.now() + d.expires_in * 1000 - 60000 });
+}
+async function getToken() {
+  let t = store.get("sg_tok");
+  if (!t) return null;
+  if (Date.now() > t.exp) {
+    await tokenRequest({ grant_type: "refresh_token", refresh_token: t.refresh });
+    t = store.get("sg_tok");
+  }
+  return t.access;
+}
+async function api(path, opts = {}) {
+  const r = await fetch("https://api.spotify.com/v1" + path, { ...opts, headers: { Authorization: "Bearer " + await getToken(), "Content-Type": "application/json" } });
+  if (!r.ok && r.status !== 204) throw new Error("Spotify-Fehler " + r.status);
+  return r.status === 204 ? null : r.json().catch(() => null);
+}
+function logout() { ["sg_tok", "sg_verifier"].forEach(store.del); location.href = REDIRECT; }
+
+// ====== Playlist ======
+let tracks = [], queue = [];
+async function loadPlaylist() {
+  $("plErr").textContent = "";
+  const m = $("pl").value.trim().match(/playlist[\/:]([A-Za-z0-9]+)/) || $("pl").value.trim().match(/^([A-Za-z0-9]{15,})$/);
+  if (!m) { $("plErr").textContent = "Ungültiger Playlist-Link."; return; }
+  $("load").disabled = true; $("load").textContent = "Lade…";
+  try {
+    let url = `/playlists/${m[1]}/tracks?limit=100&fields=items(track(uri,name,type,is_local,artists(name),album(images))),next`;
+    const out = [];
+    while (url) {
+      const d = await api(url);
+      d.items.forEach(i => { const t = i.track; if (t && t.type === "track" && !t.is_local) out.push({ uri: t.uri, name: t.name, artist: t.artists.map(a => a.name).join(", "), img: (t.album.images[1] || t.album.images[0] || {}).url }); });
+      url = d.next ? d.next.replace("https://api.spotify.com/v1", "") : null;
+    }
+    if (out.length < 5) throw new Error("Die Playlist braucht mindestens 5 spielbare Songs.");
+    tracks = out; localStorage.setItem("sg_pl", $("pl").value.trim());
+    await initPlayer();
+    $("plsec").classList.add("hidden"); $("game").classList.remove("hidden");
+    score = { won: 0, played: 0 }; queue = []; nextRound();
+  } catch (e) { $("plErr").textContent = e.message + " (Premium und geöffnete Spotify-App nötig.)"; }
+  $("load").disabled = false; $("load").textContent = "Playlist laden";
+}
+
+// ====== Player (steuert die Spotify-App auf deinem Gerät, Premium nötig) ======
+let deviceId = null;
+async function findDevice() {
+  const d = await api("/me/player/devices");
+  const list = (d && d.devices) || [];
+  const dev = list.find(x => x.is_active) || list.find(x => x.type === "Smartphone") || list[0];
+  if (!dev) throw new Error("Kein Gerät gefunden. Öffne die Spotify-App, spiele kurz einen Song ab, pausiere und komm zurück.");
+  deviceId = dev.id; return dev;
+}
+async function initPlayer() { await findDevice(); }
+
+// ====== Spiellogik ======
+let cur, attempt, over, score, timer, guessed, pick;
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function nextRound() {
+  if (!queue.length) queue = shuffle(tracks.map((_, i) => i));
+  cur = tracks[queue.pop()]; attempt = 0; over = false; guessed = []; pick = null;
+  $("resultPanel").classList.add("hidden"); $("guessPanel").classList.remove("hidden");
+  $("guesses").innerHTML = ""; $("guess").value = ""; $("submit").disabled = true;
+  render(); play();
+}
+function render() {
+  $("steps").innerHTML = STEPS.map((s, i) => {
+    const g = guessed[i];
+    const cls = g ? (g.ok ? "good" : g.skip ? "skip" : "bad") : (i === attempt && !over ? "cur" : "");
+    return `<div class="step ${cls}" id="st${i}"><i></i><span>${s}s</span></div>`;
+  }).join("");
+  $("skip").textContent = attempt < STEPS.length - 1 ? `Überspringen (+${STEPS[attempt + 1] - STEPS[attempt]}s)` : "Aufgeben";
+  $("status").textContent = `Versuch ${attempt + 1} von ${STEPS.length} – ${STEPS[attempt]} Sek.`;
+  $("score").textContent = `Gelöst: ${score.won} / ${score.played}`;
+}
+async function play() {
+  if (over && !arguments[0]) return;
+  clearTimeout(timer);
+  const ms = (arguments[0] || STEPS[attempt]) * 1000;
+  const bar = document.querySelector("#st" + Math.min(attempt, STEPS.length - 1) + " i");
+  try {
+    $("play").textContent = "…";
+    const body = JSON.stringify({ uris: [cur.uri], position_ms: 0 });
+    try { await api(`/me/player/play?device_id=${deviceId}`, { method: "PUT", body }); }
+    catch { await findDevice(); await api(`/me/player/play?device_id=${deviceId}`, { method: "PUT", body }); }
+    $("play").textContent = "▶";
+    if (bar && !over) { bar.style.transition = "none"; bar.style.width = "0"; bar.offsetWidth; bar.style.transition = `width ${ms}ms linear`; bar.style.width = "100%"; }
+    timer = setTimeout(() => api(`/me/player/pause?device_id=${deviceId}`, { method: "PUT" }).catch(() => {}), ms);
+  } catch (e) { $("status").textContent = e.message; $("play").textContent = "▶"; }
+}
+function advance(entry) {
+  guessed[attempt] = entry;
+  $("guesses").insertAdjacentHTML("beforeend", `<li class="${entry.skip ? "skip" : "bad"}">${entry.label}</li>`);
+  attempt++;
+  if (attempt >= STEPS.length) return finish(false);
+  render(); play();
+}
+function submitGuess() {
+  if (over || !pick) return;
+  if (pick.uri === cur.uri || (pick.name === cur.name && pick.artist === cur.artist)) {
+    guessed[attempt] = { ok: true }; return finish(true);
+  }
+  advance({ label: `${pick.name} – ${pick.artist}` });
+  $("guess").value = ""; pick = null; $("submit").disabled = true;
+}
+function skip() {
+  if (over) return;
+  if (attempt >= STEPS.length - 1) { guessed[attempt] = { skip: true }; return finish(false); }
+  advance({ skip: true, label: "Übersprungen" });
+}
+function finish(won) {
+  over = true; score.played++; if (won) score.won++;
+  render();
+  $("guessPanel").classList.add("hidden"); $("resultPanel").classList.remove("hidden");
+  $("cover").src = cur.img || ""; $("rTitle").textContent = cur.name; $("rArtist").textContent = cur.artist;
+  $("rMsg").innerHTML = won ? `<span class="win">Richtig! Nach ${STEPS[attempt]} Sek.</span>` : `<span class="lose">Leider nicht erraten.</span>`;
+  clearTimeout(timer);
+  // Ganzen Anfang als Belohnung kurz weiterspielen
+  play(15);
+}
+
+// ====== Vorschlagsliste ======
+let sel = -1, matches = [];
+function showSugg() {
+  const q = $("guess").value.toLowerCase().trim();
+  pick = null; $("submit").disabled = true;
+  if (!q) return $("sugg").classList.add("hidden");
+  matches = tracks.filter(t => (t.name + " " + t.artist).toLowerCase().includes(q)).slice(0, 8);
+  sel = -1;
+  $("sugg").innerHTML = matches.map((t, i) => `<div data-i="${i}"><b>${esc(t.name)}</b><small>${esc(t.artist)}</small></div>`).join("");
+  $("sugg").classList.toggle("hidden", !matches.length);
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function choose(i) {
+  pick = matches[i]; $("guess").value = `${pick.name} – ${pick.artist}`;
+  $("sugg").classList.add("hidden"); $("submit").disabled = false;
+}
+
+// ====== Events ======
+$("login").onclick = login;
+$("logout").onclick = logout;
+$("load").onclick = loadPlaylist;
+$("play").onclick = () => play();
+$("skip").onclick = skip;
+$("submit").onclick = submitGuess;
+$("next").onclick = nextRound;
+$("guess").addEventListener("input", showSugg);
+$("guess").addEventListener("keydown", e => {
+  const items = [...$("sugg").children];
+  if (e.key === "ArrowDown" && items.length) { sel = (sel + 1) % items.length; }
+  else if (e.key === "ArrowUp" && items.length) { sel = (sel - 1 + items.length) % items.length; }
+  else if (e.key === "Enter") { if (sel >= 0) choose(sel); else if (pick) submitGuess(); return; }
+  else return;
+  e.preventDefault(); items.forEach((el, i) => el.classList.toggle("on", i === sel));
+});
+$("sugg").addEventListener("click", e => { const d = e.target.closest("[data-i]"); if (d) choose(+d.dataset.i); });
+
+// ====== Start ======
+(async function init() {
+  const code = new URLSearchParams(location.search).get("code");
+  if (code) {
+    try {
+      await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: localStorage.getItem("sg_verifier") });
+    } catch (e) { $("setupErr").textContent = e.message; }
+    history.replaceState({}, "", REDIRECT);
+  }
+  if (store.get("sg_tok")) {
+    $("setup").classList.add("hidden"); $("plsec").classList.remove("hidden");
+    $("pl").value = localStorage.getItem("sg_pl") || "";
+  }
+})();
+</script>
+</body>
+</html>
